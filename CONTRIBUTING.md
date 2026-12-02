@@ -20,6 +20,7 @@ On npmjs.com, the package's trusted publisher must name the repository `shaunper
 Building needs the Node.js version in `.nvmrc`. The published package supports Node.js 18 and later.
 
 - `npm test` runs the tests on Node.js, inside workerd, and in Chromium, Firefox, and WebKit. Run `npx playwright install` once first. To run one runtime, add `--project node`, `--project workerd`, or `--project 'browser*'`.
+- `npm run coverage` runs the Node.js tests and fails if any line or branch in `src` has no test. CI runs it too.
 - `npm run lint` and `npm run typecheck` check the code.
 - `npm run build` builds ES module and CommonJS files into `dist`.
 - `npm run check:package` checks the package exports with publint and Are the Types Wrong.

@@ -78,6 +78,15 @@ const HEADER_FIELDS: Partial<Record<string, Apply>> = {
 };
 
 /**
+ * Sets an own property, so a key such as `__proto__` or `toString` is stored like any other key.
+ */
+function setOwn<T>(target: Record<string, T>, key: string, value: T) {
+  Object.defineProperty(target, key, { value, enumerable: true, writable: true, configurable: true });
+}
+
+const hasOwn = (target: object, key: string) => Object.prototype.hasOwnProperty.call(target, key);
+
+/**
  * Decodes the base64 that libarchive writes for xattr values. It leaves out the padding.
  */
 function fromBase64(value: string): Uint8Array {
@@ -90,9 +99,9 @@ function fromBase64(value: string): Uint8Array {
  */
 function applyXattr(header: TarObjectHeader, key: string, value: Uint8Array) {
   if (key.startsWith(LIBARCHIVE_XATTR)) {
-    header.xattrs[decodeURIComponent(key.slice(LIBARCHIVE_XATTR.length))] = fromBase64(decodeText(value));
-  } else if (key.startsWith(SCHILY_XATTR)) {
-    header.xattrs[key.slice(SCHILY_XATTR.length)] ??= value;
+    setOwn(header.xattrs, decodeURIComponent(key.slice(LIBARCHIVE_XATTR.length)), fromBase64(decodeText(value)));
+  } else if (key.startsWith(SCHILY_XATTR) && !hasOwn(header.xattrs, key.slice(SCHILY_XATTR.length))) {
+    setOwn(header.xattrs, key.slice(SCHILY_XATTR.length), value);
   }
 }
 
@@ -107,14 +116,14 @@ export function applyOverrides(header: TarObjectHeader, records: Map<string, Uin
     if (value.length === 0) {
       continue;
     }
-    const apply = HEADER_FIELDS[key];
+    const apply = hasOwn(HEADER_FIELDS, key) ? HEADER_FIELDS[key] : undefined;
     if (apply) {
       apply(header, decodeText(value));
       continue;
     }
     applyXattr(header, key, value);
     if (!key.startsWith(GNU_SPARSE)) {
-      header.attrs[key] = decodeText(value);
+      setOwn(header.attrs, key, decodeText(value));
     }
   }
 }

@@ -110,10 +110,49 @@ describe('streaming', () => {
     expect(stats.pulled).toBeLessThan(tar.length);
   });
 
+  it('cancels the source as soon as the held body is read, even if the source stalls', async () => {
+    const tar = buildTar([{ name: 'held.bin', body: patternBytes(1000) }]);
+    let cancelled = false;
+    let sent = false;
+    // The source sends the first object, then never sends more.
+    const source = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (!sent) {
+          sent = true;
+          controller.enqueue(tar.slice(0, 1536));
+        }
+        return new Promise(() => {});
+      },
+      cancel() {
+        cancelled = true;
+      },
+    }, { highWaterMark: 0 });
+    let held: ReadableStream<Uint8Array> | undefined;
+    for await (const obj of extract(source)) {
+      held = obj.body;
+      break;
+    }
+    expect((await readAll(held!)).length).toBe(1000);
+    await tick();
+    expect(cancelled).toBe(true);
+  });
+
   it('cancels the source when the objects stream is cancelled between objects', async () => {
     const { stream, stats } = trackedSource(buildTar([{ name: 'a' }, { name: 'b', body: patternBytes(100_000) }]), 1000);
     const reader = extract(stream).getReader();
     await reader.read();
+    await reader.cancel();
+    await tick();
+    expect(stats.cancelled).toBe(true);
+  });
+
+  it('cancels the source when the objects stream is cancelled while the next object waits to be read', async () => {
+    const tar = buildTar([{ name: 'a' }, { name: 'b' }, { name: 'c', body: patternBytes(100_000) }]);
+    // The first chunk holds the first two headers, so the extractor reaches the next object before the reader asks for it.
+    const { stream, stats } = trackedSource(tar, 1024);
+    const reader = extract(stream).getReader();
+    await reader.read();
+    await tick();
     await reader.cancel();
     await tick();
     expect(stats.cancelled).toBe(true);

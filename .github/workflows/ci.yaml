@@ -24,6 +24,7 @@ jobs:
       # The tests run on Node.js, inside workerd, and in Chromium, Firefox, and WebKit.
       - run: npx playwright install --with-deps chromium firefox webkit
       - run: npm test
+      - run: npm run coverage
       - run: npm run build
       - run: npm run check:package
       # Runs the built package, not the sources, in the same runtimes.

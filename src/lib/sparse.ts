@@ -115,9 +115,6 @@ export default class SparseExpander {
   protected cursor = 0;
 
   constructor(body: PushStream<Uint8Array>, layout: SparseLayout, maxMapSize: number) {
-    if (!(layout.realSize >= 0)) {
-      throw new Error('Malformed tar archive: a sparse file has no valid real size.');
-    }
     this.body = body;
     this.realSize = layout.realSize;
     this.segments = layout.segments;
@@ -146,9 +143,12 @@ export default class SparseExpander {
     if (!this.segments || this.mapPadding > 0 || this.leftInSegment > 0) {
       throw new Error('Malformed tar archive: a sparse file has less data than its map describes.');
     }
-    // Trailing segments of length zero mark a file that ends in a hole.
+    // Trailing segments of length zero mark a file that ends in a hole. A segment with a length needs data, which is missing.
     while (this.index < this.segments.length) {
       await this.enterSegment();
+      if (this.leftInSegment > 0) {
+        throw new Error('Malformed tar archive: a sparse file has less data than its map describes.');
+      }
     }
     await this.zeros(this.realSize - this.cursor);
   }
@@ -164,7 +164,7 @@ export default class SparseExpander {
     if (!segment) {
       throw new Error('Malformed tar archive: a sparse file has more data than its map describes.');
     }
-    if (segment.offset < this.cursor || segment.offset + segment.length > this.realSize) {
+    if (segment.offset < this.cursor || segment.length < 0 || segment.offset + segment.length > this.realSize) {
       throw new Error('Malformed tar archive: a sparse map segment is out of order or out of range.');
     }
     await this.zeros(segment.offset - this.cursor);
@@ -196,8 +196,16 @@ export default class SparseExpander {
     }
     this.mapNumbers.push(parseInt(this.mapDigits, 10));
     this.mapDigits = '';
-    const [count, ...rest] = this.mapNumbers;
-    if (rest.length === count * 2) {
+    const [count] = this.mapNumbers;
+    if (!(count >= 0)) {
+      throw new Error('Malformed tar archive: invalid GNU sparse map.');
+    }
+    // Each segment takes at least 4 bytes of map, so a larger count can't fit in the limit.
+    if (count > this.maxMapSize / 4) {
+      throw new Error(`Tar sparse map size is greater than the specified max size of ${this.maxMapSize} bytes.`);
+    }
+    if (this.mapNumbers.length === count * 2 + 1) {
+      const rest = this.mapNumbers.slice(1);
       this.segments = pairUp(rest.filter((_, index) => index % 2 === 0), rest.filter((_, index) => index % 2 === 1));
       this.mapPadding = (BLOCK_SIZE - (this.mapSize % BLOCK_SIZE)) % BLOCK_SIZE;
     }
