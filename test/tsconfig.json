@@ -1,0 +1,13 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    // vitest resolves imports itself, so tests may import directories such as '../src'.
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    // Tests iterate streams with for await. The library code must not, since some browsers can't.
+    "lib": ["es2021", "dom", "dom.iterable", "dom.asynciterable"],
+    "rootDir": "..",
+    "noEmit": true
+  },
+  "include": ["../src", "./"]
+}

@@ -1,0 +1,53 @@
+name: Release
+
+# Publishing a GitHub release publishes the package to npm.
+# The release tag must match the version in package.json, such as v2.0.0 for 2.0.0.
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yaml
+
+  publish:
+    needs: ci
+    runs-on: ubuntu-latest
+    environment: npm
+    # npm trusted publishing: npm verifies this workflow through OIDC, so the repository needs no npm token.
+    # npm also adds a provenance statement that links the release to this workflow run.
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          registry-url: https://registry.npmjs.org
+          # A publish job restores no cache, so a poisoned cache cannot reach the published package.
+          package-manager-cache: false
+      # Trusted publishing needs npm 11.5.1 or later.
+      - run: npm install -g npm@latest
+      - name: Check that the release tag matches the package version
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          VERSION="v$(node -p "require('./package.json').version")"
+          if [ "$TAG" != "$VERSION" ]; then
+            echo "::error::The release tag $TAG does not match the package.json version $VERSION."
+            exit 1
+          fi
+      # Publishes the exact build that CI tested.
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist
+      # A prerelease on GitHub publishes under the "next" tag, so "latest" stays on the last stable version.
+      - name: Publish
+        env:
+          DIST_TAG: ${{ github.event.release.prerelease && 'next' || 'latest' }}
+        run: npm publish --tag "$DIST_TAG" --ignore-scripts

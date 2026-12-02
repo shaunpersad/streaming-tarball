@@ -1,0 +1,10 @@
+const lib = require('../../dist/index.cjs');
+
+(async () => {
+  const { runSmoke } = await import('./run.mjs');
+  const passed = await runSmoke(lib);
+  console.log(`CommonJS on Node.js ${process.version}: ${passed.length} checks passed.`);
+})().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});
