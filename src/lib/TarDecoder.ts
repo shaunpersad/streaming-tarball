@@ -14,7 +14,10 @@ import { PAX_KEY_LINK_NAME, PAX_KEY_NAME, PaxRecord, parsePaxRecords } from './p
 import SparseExpander, { gnuSparseExtension } from './sparse.js';
 
 export type TarDecoderOptions = {
-  /** The largest pax, GNU long name, or sparse map metadata allowed for one object, in bytes. The decoder holds these in memory. Defaults to 1 MiB. */
+  /**
+   * The most metadata the decoder holds in memory at once, in bytes: the pax entries and GNU long names for one object, its sparse map, and the global pax records.
+   * Defaults to 1 MiB.
+   */
   maxMetadataSize?: number,
   /** Reads past zero blocks instead of stopping at the end-of-archive marker, so concatenated archives extract in full. Defaults to false. */
   ignoreZeros?: boolean,
@@ -112,6 +115,12 @@ export default class TarDecoder {
   /** Records for the next object only, in order. GNU long names join them as `path` and `linkpath` records. */
   protected nextRecords: PaxRecord[] = [];
 
+  /** The bytes of metadata held for the next object, across every metadata entry since the last object. */
+  protected nextMetadataSize = 0;
+
+  /** The bytes held in global pax records. */
+  protected globalMetadataSize = 0;
+
   /** An old GNU sparse header whose map continues in extension blocks. */
   protected pendingSparse: Entry | null = null;
 
@@ -157,7 +166,7 @@ export default class TarDecoder {
   }
 
   protected close() {
-    if (this.state === State.Data || this.state === State.SparseExtension || this.blockFill > 0) {
+    if (this.state === State.Data || this.state === State.SparseExtension || this.blockFill > 0 || this.nextRecords.length > 0) {
       throw new Error('Malformed tar archive: the input ended in the middle of an entry.');
     }
     this.objects.close();
@@ -291,7 +300,9 @@ export default class TarDecoder {
   }
 
   protected async startMetadata(header: TarObjectHeader) {
-    if (header.size > this.options.maxMetadataSize) {
+    // The limit covers all the metadata the decoder holds at once, so a chain of metadata entries can't grow memory without bound.
+    const held = header.type === TAR_OBJECT_TYPE_PAX_GLOBAL ? this.globalMetadataSize : this.nextMetadataSize;
+    if (held + header.size > this.options.maxMetadataSize) {
       throw new Error(`Tar metadata entry size is greater than the specified max size of ${this.options.maxMetadataSize} bytes.`);
     }
     this.metadataType = header.type;
@@ -305,6 +316,7 @@ export default class TarDecoder {
   protected async startObject(header: TarObjectHeader, block: Uint8Array) {
     const entry = resolveEntry(header, block, this.globalRecords, this.nextRecords);
     this.nextRecords = [];
+    this.nextMetadataSize = 0;
     if (entry.hasSparseExtension) {
       this.pendingSparse = entry;
       this.state = State.SparseExtension;
@@ -331,13 +343,13 @@ export default class TarDecoder {
    * Emits an object. For a sparse file, the header reports the expanded file as a regular file.
    */
   protected async openObject({ header, storedSize, sparse }: Entry) {
-    if (this.objects.isCancelled) {
-      throw new Error('The objects stream was cancelled.');
-    }
     if (++this.numObjects > this.options.maxObjects) {
       throw new Error(`Number of objects is greater than the specified max of ${this.options.maxObjects}.`);
     }
     if (sparse) {
+      if (!(sparse.realSize >= 0)) {
+        throw new Error('Malformed tar archive: a sparse file has no valid real size.');
+      }
       header.type = TAR_OBJECT_TYPE_FILE;
       header.size = sparse.realSize;
     }
@@ -358,6 +370,10 @@ export default class TarDecoder {
   }
 
   protected beginData(size: number) {
+    // A negative size would move the decoder backward in the input, and parse the same bytes again.
+    if (!Number.isSafeInteger(size) || size < 0) {
+      throw new Error('Malformed tar archive: an entry has an invalid size.');
+    }
     this.dataLeft = size;
     this.paddingLeft = (BLOCK_SIZE - (size % BLOCK_SIZE)) % BLOCK_SIZE;
     this.state = State.Data;
@@ -373,6 +389,8 @@ export default class TarDecoder {
       this.body?.close();
       this.body = null;
       this.sink = null;
+      // Nobody can receive another object, so stop reading the input now.
+      this.handleReaderCancel(new Error('The objects stream was cancelled.'));
     }
     this.state = this.paddingLeft > 0 ? State.Padding : State.Header;
   }
@@ -384,13 +402,20 @@ export default class TarDecoder {
     if (type === TAR_OBJECT_TYPE_GNU_NEXT_NAME || type === TAR_OBJECT_TYPE_GNU_NEXT_LINK_NAME) {
       const end = data.indexOf(0);
       this.nextRecords.push([type === TAR_OBJECT_TYPE_GNU_NEXT_NAME ? PAX_KEY_NAME : PAX_KEY_LINK_NAME, end === -1 ? data : data.subarray(0, end)]);
+      this.nextMetadataSize += data.length;
       return;
     }
     const records = parsePaxRecords(data);
     if (type === TAR_OBJECT_TYPE_PAX_GLOBAL) {
       records.forEach(([key, value]) => this.globalRecords.set(key, value));
+      this.globalMetadataSize = 0;
+      this.globalRecords.forEach((value, key) => {
+        this.globalMetadataSize += key.length + value.length;
+      });
     } else {
-      this.nextRecords.push(...records);
+      // A loop, because spreading a large list of records into push() can overflow the stack.
+      records.forEach((record) => this.nextRecords.push(record));
+      this.nextMetadataSize += data.length;
     }
   }
 }

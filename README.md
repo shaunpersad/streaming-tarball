@@ -95,13 +95,16 @@ for await (const outer of extract(stream)) {
 
 ### Errors and cancellation
 - Any failure (a bad header checksum, a malformed pax record, a size limit, an error from the source) errors the objects stream and the body being read.
-- If the input ends in the middle of an object, the body being read errors. A truncated archive never looks complete.
+- If the input ends in the middle of an object, the body being read errors. If it ends after a pax entry or a GNU long name, before the object it describes, the objects stream errors.
 - If you stop reading the objects stream (for example, you `break` out of a `for await` loop), the extractor still finishes the body you hold, then cancels the source.
 - An archive may end without the end-of-archive marker, as long as it ends between objects.
 
-### Unsafe paths
+### Untrusted archives
 Names come from the archive as they are. A name can be absolute, such as `/etc/passwd`, or climb out of a folder, such as `../../etc/passwd`.
 A link target can do the same. If you write objects to a file system, check each name and link target first, and skip any that would land outside your target folder.
+A name from a pax record can also hold a NUL character, which some file system APIs treat as the end of the name. Reject names that contain one.
+
+A sparse file reports its expanded size, which can be far larger than the archive. A small archive can describe a file of many terabytes. Check `header.size` before you read a body into memory.
 
 ## API
 - `extract(stream, options?): ReadableStream<TarObject>`
@@ -112,7 +115,7 @@ A link target can do the same. If you write objects to a file system, check each
 | `decompress` | `true` | Decompresses gzip input. `extract` only. |
 | `ignoreZeros` | `false` | Reads past zero blocks instead of stopping at the end-of-archive marker, so archives joined with `cat` extract in full. |
 | `skipInvalidHeaders` | `false` | Skips a block whose header checksum does not match, and looks for the next valid header, as GNU tar does. When false, a bad checksum causes an error. |
-| `maxMetadataSize` | 1 MiB | Limits one pax entry, GNU long name, or sparse map, in bytes. The extractor holds these in memory. |
+| `maxMetadataSize` | 1 MiB | Limits the metadata the extractor holds in memory, in bytes: the pax entries and GNU long names for one object, its sparse map, and the global pax records. |
 | `maxObjects` | no limit | Limits the number of objects. |
 | `maxTotalSize` | no limit | Limits the size of the input, in bytes. |
 
@@ -134,7 +137,7 @@ The header holds these fields:
 |---|---|---|
 | `name`, `linkName` | `string` | Full paths. Long names from pax and GNU entries are already applied. |
 | `type` | `string` | Compare it to the constants below. |
-| `size` | `number` | The size of the data. For a sparse file, the expanded size. |
+| `size` | `number` | The size of the data. For a sparse file, the expanded size, which can be far larger than the archive. |
 | `mode` | `number` | Permission and mode bits, such as `0o644`. |
 | `userId`, `groupId`, `userName`, `groupName` | `number`, `string` | The owner. |
 | `modifiedTime`, `accessTime?`, `changeTime?` | `number` | Seconds since the Unix epoch. They can be negative, and pax archives can give a fraction. |

@@ -3,6 +3,14 @@ import { TAR_OBJECT_TYPE_DIRECTORY, extract } from '../src/index.js';
 import { collectBytes, text } from './helpers/collect.js';
 import { buildTar, patternBytes, toStream } from './helpers/tar.js';
 
+async function collectRaw(tar: Uint8Array) {
+  const objects = [];
+  for await (const obj of extract(toStream(tar))) {
+    objects.push(obj);
+  }
+  return objects;
+}
+
 describe('extract', () => {
   it('splits bodies correctly at every chunk size', async () => {
     const entries = [
@@ -57,6 +65,23 @@ describe('extract', () => {
     expect(second.header).toMatchObject({ name: 'plain.txt', attrs: {} });
     expect(await second.text()).toBe('plain');
     expect((await reader.read()).done).toBe(true);
+  });
+
+  it('applies pax owner records', async () => {
+    const tar = buildTar([{ name: 'owned.txt', pax: { uid: '4000000', gid: '5000000', uname: 'ünï', gname: 'grøup' } }]);
+    const [obj] = await collectRaw(tar);
+    expect(obj.header).toMatchObject({ userId: 4000000, groupId: 5000000, userName: 'ünï', groupName: 'grøup' });
+  });
+
+  it('reads a pax number that is not valid as zero', async () => {
+    const tar = buildTar([{ name: 'bad.txt', modifiedTime: 99, pax: { uid: 'abc', mtime: 'later' } }]);
+    const [obj] = await collectRaw(tar);
+    expect(obj.header).toMatchObject({ userId: 0, modifiedTime: 0 });
+  });
+
+  it('reads a pax entry with no records', async () => {
+    const tar = buildTar([{ name: 'plain.txt', body: 'plain', pax: {} }]);
+    expect((await collectBytes(tar)).map((obj) => [obj.name, text(obj.body)])).toEqual([['plain.txt', 'plain']]);
   });
 
   it('applies global pax records to every object, until an empty value removes one', async () => {
