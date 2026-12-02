@@ -1,49 +1,89 @@
 {
   "name": "streaming-tarball",
-  "version": "1.0.3",
-  "description": "Streaming interface for decoding tarballs on modern JavaScript runtimes",
-  "author": "Shaun Persad <shaunpersad@gmail.com>",
+  "version": "2.0.0",
+  "description": "Streaming tar decoder built on web streams. Extract tarballs of any size without holding them in memory.",
+  "keywords": [
+    "tar",
+    "tarball",
+    "untar",
+    "extract",
+    "stream",
+    "streaming",
+    "web-streams",
+    "cloudflare-workers",
+    "workerd",
+    "deno",
+    "bun",
+    "browser",
+    "node"
+  ],
   "license": "MIT",
-  "bugs": {
-    "url": "https://github.com/shaunpersad/streaming-tarball/issues"
-  },
+  "author": "Shaun Persad <shaunpersad@gmail.com>",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/shaunpersad/streaming-tarball.git"
   },
-  "keywords": [
-    "tar",
-    "tarball",
-    "streaming",
-    "webstream",
-    "stream",
-    "cloudflare workers",
-    "deno",
-    "bun"
-  ],
-  "main": "dist/index.js",
-  "types": "dist/index.d.ts",
+  "bugs": {
+    "url": "https://github.com/shaunpersad/streaming-tarball/issues"
+  },
+  "homepage": "https://github.com/shaunpersad/streaming-tarball#readme",
+  "type": "module",
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.cts",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    },
+    "./package.json": "./package.json"
+  },
   "files": [
-    "dist/*",
-    "src/*"
+    "dist",
+    "src"
   ],
+  "sideEffects": false,
+  "engines": {
+    "node": ">=18"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
   "scripts": {
-    "build": "tsc",
-    "prepublishOnly": "tsc",
-    "test": "vitest"
+    "build": "tsdown",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p test",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "check:package": "publint && attw --pack .",
+    "smoke": "vitest run --config vitest.smoke.config.ts",
+    "smoke:node": "node scripts/smoke/node.cjs && node scripts/smoke/node.mjs",
+    "prepublishOnly": "npm run typecheck && npm run build"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "^4.20230724.0",
-    "@types/node": "^20.8.0",
-    "eslint": "^8.46.0",
-    "eslint-config-airbnb": "^19.0.4",
-    "eslint-config-airbnb-base": "^15.0.0",
-    "eslint-config-airbnb-typescript": "^17.1.0",
-    "eslint-import-resolver-typescript": "^3.5.5",
-    "eslint-plugin-import": "^2.28.0",
-    "miniflare": "^3.20230724.0",
-    "typescript": "^5.1.6",
-    "vitest": "^0.33.0",
-    "vitest-environment-miniflare": "^2.14.0"
+    "@arethetypeswrong/cli": "^0.18.5",
+    "@cloudflare/vitest-plugin": "^1.10.2",
+    "@eslint/js": "^10.0.1",
+    "@stylistic/eslint-plugin": "^6.0.1",
+    "@vitest/browser-playwright": "~5.1.2",
+    "eslint": "^10.16.0",
+    "eslint-import-resolver-typescript": "^4.4.5",
+    "eslint-plugin-import-x": "^4.18.1",
+    "playwright": "^1.65.2",
+    "publint": "^0.3.25",
+    "tsdown": "^0.23.7",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.74.0",
+    "vitest": "~5.1.2"
+  },
+  "overrides": {
+    "ws": "^8.23.1"
   }
 }
